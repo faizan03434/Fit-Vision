@@ -182,7 +182,7 @@ class AngleRepAnalyzer:
             for name in self.profile.alignment_signals
             if (measurement := angles.get(name)) is not None
             and measurement.degrees is not None
-            and measurement.visibility >= self.minimum_visibility
+            and measurement.visibility >= 0.5
         }
         if self.profile.alignment_mode == "stable_angle":
             deviations = [
@@ -308,6 +308,23 @@ class AngleRepAnalyzer:
                                     start, end_time_s, extreme, rom)
         else:
             alignment_angle = _form_measure(trace, self.profile, self._alignment_baselines)
+            alignment_required = self.profile.completion_alignment_min_deg
+            if alignment_required is not None and (
+                alignment_angle is None or alignment_angle < alignment_required
+            ):
+                self._partial += 1
+                reason = (
+                    f"{self.profile.alignment_label.replace('_', ' ')} was not visible for enough of the rep"
+                    if alignment_angle is None
+                    else "Keep shoulders, hips, and ankles aligned to count this push-up."
+                )
+                result = AngleRepResult(
+                    self._completed + self._partial, self.profile.exercise_id, self.profile.signal_label,
+                    False, False, False, None, reason, start, end_time_s, extreme, rom,
+                )
+                self._trace.clear()
+                self.phase = "ready"
+                return result
             if self.profile.alignment_signals and alignment_angle is None:
                 self._completed += 1
                 result = AngleRepResult(

@@ -152,7 +152,7 @@ class AngleRepAnalyzerTests(unittest.TestCase):
             return result
 
         straight_rep = run(180.0)
-        bent_rep = run(145.0)
+        bent_rep = run(160.0)
         self.assertTrue(straight_rep.scorable)
         self.assertTrue(bent_rep.scorable)
         straight = next(item for item in straight_rep.criteria if item.name == "body_line_alignment")
@@ -160,7 +160,11 @@ class AngleRepAnalyzerTests(unittest.TestCase):
         self.assertEqual(straight.score, 100)
         self.assertLess(bent.score, straight.score)
 
-    def test_pushup_without_visible_body_line_is_completed_but_unscorable(self):
+        bad_rep = run(145.0)
+        self.assertFalse(bad_rep.completed)
+        self.assertFalse(bad_rep.valid)
+
+    def test_pushup_without_visible_body_line_is_not_counted(self):
         analyzer = AngleRepAnalyzer.for_exercise("pushup")
         profile = analyzer.profile
         for frame in range(analyzer.calibration_frames):
@@ -177,9 +181,26 @@ class AngleRepAnalyzerTests(unittest.TestCase):
             t += 0.1
             if update.rep_result:
                 result = update.rep_result
-        self.assertTrue(result.completed)
+        self.assertFalse(result.completed)
+        self.assertFalse(result.valid)
         self.assertFalse(result.scorable)
         self.assertIn("alignment", result.reason)
+
+    def test_squat_with_lower_calibrated_baseline_and_full_depth_counts(self):
+        analyzer = AngleRepAnalyzer.for_exercise("squat")
+        profile = analyzer.profile
+        for frame in range(analyzer.calibration_frames):
+            analyzer.update(bilateral(profile.left_signal, profile.right_signal, 150), frame * 0.1, positions(profile, 150))
+        result = None
+        t = analyzer.calibration_frames * 0.1
+        for value in [140, 125, 110, 100, 95, 100, 110, 125, 140, 150]:
+            update = analyzer.update(bilateral(profile.left_signal, profile.right_signal, value), t, positions(profile, value))
+            t += 0.1
+            if update.rep_result:
+                result = update.rep_result
+        self.assertIsNotNone(result)
+        self.assertTrue(result.valid)
+        self.assertEqual(analyzer.completed_reps, 1)
 
     def test_bicep_curl_requires_full_extension_and_full_curl_range(self):
         analyzer = AngleRepAnalyzer.for_exercise("bicep_curl")

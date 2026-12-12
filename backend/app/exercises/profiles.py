@@ -37,10 +37,11 @@ class ExerciseProfile:
     return_tolerance_deg: float | None = None
     rest_min_angle_deg: float | None = None
     completion_extreme_max_deg: float | None = None
+    completion_alignment_min_deg: float | None = None
 
 
 EXERCISE_PROFILES: dict[str, ExerciseProfile] = {
-    "squat": ExerciseProfile("squat", "Squat", "left_knee", "right_knee", "lower", 35, 25, 60, 70, 105, 55, 145, ("side", "three_quarter"), "knee_angle", "left_hip", "right_hip"),
+    "squat": ExerciseProfile("squat", "Squat", "left_knee", "right_knee", "lower", 35, 25, 50, 70, 105, 55, 145, ("side", "three_quarter"), "knee_angle", "left_hip", "right_hip", completion_extreme_max_deg=100),
     "bicep_curl": ExerciseProfile(
         "bicep_curl", "Bicep Curl", "left_elbow", "right_elbow", "lower",
         35, 25, 80, 40, 65, 20, 115, ("side", "front", "three_quarter"),
@@ -50,7 +51,7 @@ EXERCISE_PROFILES: dict[str, ExerciseProfile] = {
         alignment_mode="stable_angle", alignment_label="elbow_position",
         return_tolerance_deg=10, rest_min_angle_deg=155, completion_extreme_max_deg=75,
     ),
-    "pushup": ExerciseProfile("pushup", "Push-up", "left_elbow", "right_elbow", "lower", 35, 25, 45, 70, 110, 45, 150, ("side", "three_quarter"), "elbow_angle", "left_shoulder", "right_shoulder", alignment_signals=("left_body_line", "right_body_line"), alignment_label="body_line_alignment"),
+    "pushup": ExerciseProfile("pushup", "Push-up", "left_elbow", "right_elbow", "lower", 35, 25, 65, 70, 100, 45, 150, ("side", "three_quarter"), "elbow_angle", "left_shoulder", "right_shoulder", alignment_signals=("left_body_line", "right_body_line"), alignment_label="body_line_alignment", completion_extreme_max_deg=100, completion_alignment_min_deg=155),
     "bench_press": ExerciseProfile("bench_press", "Bench Press", "left_elbow", "right_elbow", "lower", 35, 25, 45, 70, 110, 45, 155, ("side", "three_quarter"), "elbow_angle", "left_wrist", "right_wrist"),
     "shoulder_press": ExerciseProfile("shoulder_press", "Shoulder Press", "left_elbow", "right_elbow", "higher", 30, 25, 45, 155, 180, 100, 180, ("front", "three_quarter"), "elbow_extension_angle", "left_wrist", "right_wrist", alignment_signals=("left_body_line", "right_body_line"), alignment_label="body_line_alignment"),
     "deadlift": ExerciseProfile("deadlift", "Deadlift", "left_hip", "right_hip", "lower", 30, 25, 40, 70, 110, 35, 150, ("side", "three_quarter"), "hip_angle", "left_wrist", "right_wrist"),
