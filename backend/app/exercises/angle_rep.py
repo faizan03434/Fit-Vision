@@ -52,15 +52,16 @@ class AngleRepUpdate:
 @dataclass(frozen=True)
 class _BilateralSample:
     time_s: float
-    left: float
-    right: float
+    left: float | None
+    right: float | None
     visibility: float
-    left_point: tuple[float, ...]
-    right_point: tuple[float, ...]
+    left_point: tuple[float, ...] | None
+    right_point: tuple[float, ...] | None
 
     @property
     def signal(self) -> float:
-        return (self.left + self.right) / 2.0
+        observed = [value for value in (self.left, self.right) if value is not None]
+        return sum(observed) / len(observed)
 
 
 @dataclass
@@ -163,19 +164,31 @@ class AngleRepAnalyzer:
         positions: dict[str, tuple[float, ...] | None],
         timestamp_s: float,
     ) -> _BilateralSample | None:
-        left = angles.get(self.profile.left_signal)
-        right = angles.get(self.profile.right_signal)
-        if any(item is None or item.degrees is None or item.visibility < self.minimum_visibility for item in (left, right)):
-            return None
-        assert left is not None and right is not None
-        assert left.degrees is not None and right.degrees is not None
         left_point = positions.get(self.profile.left_trajectory_landmark)
         right_point = positions.get(self.profile.right_trajectory_landmark)
-        if left_point is None or right_point is None or len(left_point) != len(right_point):
+        left = angles.get(self.profile.left_signal)
+        right = angles.get(self.profile.right_signal)
+        left_valid = (
+            left is not None and left.degrees is not None and left.visibility >= self.minimum_visibility
+            and left_point is not None
+        )
+        right_valid = (
+            right is not None and right.degrees is not None and right.visibility >= self.minimum_visibility
+            and right_point is not None
+        )
+        if not left_valid and not right_valid:
             return None
+        if left_valid and right_valid and len(left_point) != len(right_point):
+            return None
+        left_degrees = left.degrees if left_valid and left is not None else None
+        right_degrees = right.degrees if right_valid and right is not None else None
+        left_visibility = left.visibility if left_valid and left is not None else None
+        right_visibility = right.visibility if right_valid and right is not None else None
         return _BilateralSample(
-            timestamp_s, left.degrees, right.degrees, min(left.visibility, right.visibility),
-            left_point, right_point,
+            timestamp_s, left_degrees, right_degrees,
+            max(value for value in (left_visibility, right_visibility) if value is not None),
+            left_point if left_valid else None,
+            right_point if right_valid else None,
         )
 
     def _extreme(self, values: list[float]) -> float:
@@ -247,17 +260,23 @@ class AngleRepAnalyzer:
     ) -> tuple[AngleRepCriterion, ...]:
         range_score = _range_score(extreme, self.profile.target_extreme_min_deg, self.profile.target_extreme_max_deg,
                                    self.profile.hard_extreme_min_deg, self.profile.hard_extreme_max_deg)
-        side_gap = sum(abs(row.left - row.right) for row in trace) / len(trace)
-        symmetry = max(0.0, min(100.0, 100.0 * (1.0 - side_gap / 35.0)))
         control = max(0.0, min(100.0, 100.0 * (1.0 - movement_path_excess / 1.5)))
         tempo = _duration_score(duration, 2.0, 5.0, self.minimum_rep_seconds, 12.0)
         criterion = "depth" if self.profile.exercise_id == "squat" else "range_of_motion"
-        return (
+        criteria = [
             AngleRepCriterion(criterion, extreme, "degrees", range_score, 0.45, "Use a controlled, complete movement range."),
-            AngleRepCriterion("left_right_symmetry", side_gap, "degrees mean difference", symmetry, 0.25, "Keep both sides moving evenly."),
             AngleRepCriterion("movement_path_control", movement_path_excess, "excess body-joint path ratio", control, 0.20, "Keep the tracked joint path smooth and controlled."),
             AngleRepCriterion("tempo", duration, "seconds", tempo, 0.10, "Use a steady, controlled tempo."),
-        )
+        ]
+        bilateral_rows = [row for row in trace if row.left is not None and row.right is not None]
+        if len(bilateral_rows) >= max(3, int(len(trace) * 0.7)):
+            side_gap = sum(abs(row.left - row.right) for row in bilateral_rows) / len(bilateral_rows)
+            symmetry = max(0.0, min(100.0, 100.0 * (1.0 - side_gap / 35.0)))
+            criteria.insert(
+                1,
+                AngleRepCriterion("left_right_symmetry", side_gap, "degrees mean difference", symmetry, 0.25, "Keep both sides moving evenly."),
+            )
+        return tuple(criteria)
 
     def _snapshot(self, signal: float | None, rep_result: AngleRepResult | None = None, feedback: tuple[str, ...] = ()) -> AngleRepUpdate:
         return AngleRepUpdate(self.phase, self._completed, self._partial, self._baseline, signal, rep_result, feedback)
@@ -287,14 +306,16 @@ def _movement_path_excess(trace: tuple[_BilateralSample, ...]) -> float | None:
     """Average excess spatial path over bilateral body-joint tracks in the rep trace."""
     excesses: list[float] = []
     for attribute in ("left_point", "right_point"):
-        points = [getattr(sample, attribute) for sample in trace]
-        if len(points) < 3 or any(len(point) != len(points[0]) for point in points):
-            return None
+        points = [point for sample in trace if (point := getattr(sample, attribute)) is not None]
+        if len(points) < 3:
+            continue
+        if any(len(point) != len(points[0]) for point in points):
+            continue
         path_length = sum(dist(a, b) for a, b in zip(points, points[1:]))
         dimensions = zip(*points)
         diagonal = sum((max(axis) - min(axis)) ** 2 for axis in dimensions) ** 0.5
         if diagonal < 1e-3:
-            return None
+            continue
         excesses.append(max(0.0, path_length / (2.0 * diagonal) - 1.0))
-    return sum(excesses) / len(excesses)
+    return sum(excesses) / len(excesses) if excesses else None
 

@@ -31,12 +31,12 @@ class ExerciseProfile:
 
 
 EXERCISE_PROFILES: dict[str, ExerciseProfile] = {
-    "squat": ExerciseProfile("squat", "Squat", "left_knee", "right_knee", "lower", 35, 25, 45, 70, 105, 55, 145, ("side", "three_quarter"), "mean_knee_angle", "left_hip", "right_hip"),
-    "bicep_curl": ExerciseProfile("bicep_curl", "Bicep Curl", "left_elbow", "right_elbow", "lower", 30, 25, 45, 40, 75, 20, 140, ("front", "three_quarter"), "mean_elbow_angle", "left_wrist", "right_wrist"),
-    "pushup": ExerciseProfile("pushup", "Push-up", "left_elbow", "right_elbow", "lower", 35, 25, 45, 70, 110, 45, 150, ("side", "three_quarter"), "mean_elbow_angle", "left_shoulder", "right_shoulder"),
-    "bench_press": ExerciseProfile("bench_press", "Bench Press", "left_elbow", "right_elbow", "lower", 35, 25, 45, 70, 110, 45, 155, ("side", "three_quarter"), "mean_elbow_angle", "left_wrist", "right_wrist"),
-    "shoulder_press": ExerciseProfile("shoulder_press", "Shoulder Press", "left_elbow", "right_elbow", "higher", 30, 25, 45, 155, 180, 100, 180, ("front", "three_quarter"), "mean_elbow_extension_angle", "left_wrist", "right_wrist"),
-    "deadlift": ExerciseProfile("deadlift", "Deadlift", "left_hip", "right_hip", "lower", 30, 25, 40, 70, 110, 35, 150, ("side", "three_quarter"), "mean_hip_angle", "left_wrist", "right_wrist"),
+    "squat": ExerciseProfile("squat", "Squat", "left_knee", "right_knee", "lower", 35, 25, 45, 70, 105, 55, 145, ("side", "three_quarter"), "knee_angle", "left_hip", "right_hip"),
+    "bicep_curl": ExerciseProfile("bicep_curl", "Bicep Curl", "left_elbow", "right_elbow", "lower", 30, 25, 45, 40, 75, 20, 140, ("front", "three_quarter"), "elbow_angle", "left_wrist", "right_wrist"),
+    "pushup": ExerciseProfile("pushup", "Push-up", "left_elbow", "right_elbow", "lower", 35, 25, 45, 70, 110, 45, 150, ("side", "three_quarter"), "elbow_angle", "left_shoulder", "right_shoulder"),
+    "bench_press": ExerciseProfile("bench_press", "Bench Press", "left_elbow", "right_elbow", "lower", 35, 25, 45, 70, 110, 45, 155, ("side", "three_quarter"), "elbow_angle", "left_wrist", "right_wrist"),
+    "shoulder_press": ExerciseProfile("shoulder_press", "Shoulder Press", "left_elbow", "right_elbow", "higher", 30, 25, 45, 155, 180, 100, 180, ("front", "three_quarter"), "elbow_extension_angle", "left_wrist", "right_wrist"),
+    "deadlift": ExerciseProfile("deadlift", "Deadlift", "left_hip", "right_hip", "lower", 30, 25, 40, 70, 110, 35, 150, ("side", "three_quarter"), "hip_angle", "left_wrist", "right_wrist"),
 }
 
 

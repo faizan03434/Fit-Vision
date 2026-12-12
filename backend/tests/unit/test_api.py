@@ -142,6 +142,17 @@ class ApiIntegrationTests(unittest.TestCase):
             error = socket.receive_json()
             self.assertEqual(error["code"], "stale_timestamp")
 
+    def test_side_view_still_emits_live_angle_when_far_side_is_occluded(self):
+        with self.client.websocket_connect(f"/api/ws/pose/{self.session_id}") as socket:
+            payload = frame_payload(self.session_id, 0, 1000)
+            for index in (24, 26, 28):
+                payload["landmarks"][index] = None
+            socket.send_json(payload)
+            response = socket.receive_json()
+        self.assertEqual(response["type"], "pose_result")
+        self.assertIsNotNone(response["measurements"]["angles_deg"]["left_knee"]["value"])
+        self.assertIsNotNone(response["measurements"]["primary_signal"]["value"])
+
     def test_session_rejects_a_camera_view_not_supported_by_its_profile(self):
         response = self.client.post("/api/sessions", json={"exercise_id": "squat"})
         session_id = response.json()["session_id"]

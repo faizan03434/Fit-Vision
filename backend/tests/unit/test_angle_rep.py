@@ -12,6 +12,10 @@ def bilateral(left_name, right_name, angle):
     }
 
 
+def unilateral(signal_name, angle):
+    return {signal_name: AngleMeasurement(signal_name, angle, "world_3d", 0.98)}
+
+
 def positions(profile, angle):
     point = (0.2 + angle / 360.0, 0.3 + angle / 360.0)
     return {
@@ -48,23 +52,36 @@ class AngleRepAnalyzerTests(unittest.TestCase):
                 self.assertEqual(result.exercise_id, exercise_id)
                 self.assertEqual(len(result.criteria), 4)
 
-    def test_missing_required_side_rejects_an_active_rep(self):
+    def test_one_visible_side_provides_live_metrics_and_a_rep_score(self):
         analyzer = AngleRepAnalyzer.for_exercise("squat")
+        profile = analyzer.profile
+        def left_positions(angle):
+            return {profile.left_trajectory_landmark: positions(profile, angle)[profile.left_trajectory_landmark]}
+
         for frame in range(analyzer.calibration_frames):
-            analyzer.update(bilateral("left_knee", "right_knee", 165), frame * 0.1, positions(analyzer.profile, 165))
-        analyzer.update(bilateral("left_knee", "right_knee", 120), 1.2, positions(analyzer.profile, 120))
-        missing = {"left_knee": AngleMeasurement("left_knee", 120, "world_3d", 0.99)}
-        result = analyzer.update(missing, 1.3, positions(analyzer.profile, 120))
-        self.assertEqual(result.partial_reps, 1)
-        self.assertIsNotNone(result.rep_result)
-        self.assertIsNone(result.rep_result.score)
+            update = analyzer.update(unilateral(profile.left_signal, 165), frame * 0.1, left_positions(165))
+        self.assertEqual(update.phase, "ready")
+        self.assertEqual(update.primary_signal_deg, 165)
+
+        sequence = [150, 135, 120, 105, 92, 88, 94, 105, 118, 132, 150, 162]
+        result = None
+        t = analyzer.calibration_frames * 0.1
+        for value in sequence:
+            update = analyzer.update(unilateral(profile.left_signal, value), t, left_positions(value))
+            t += 0.1
+            if update.rep_result:
+                result = update.rep_result
+        self.assertIsNotNone(result)
+        self.assertTrue(result.scorable)
+        self.assertIsNotNone(result.score)
+        self.assertNotIn("left_right_symmetry", [criterion.name for criterion in result.criteria])
 
     def test_missing_required_spatial_path_rejects_active_rep(self):
         analyzer = AngleRepAnalyzer.for_exercise("squat")
         for frame in range(analyzer.calibration_frames):
             analyzer.update(bilateral("left_knee", "right_knee", 165), frame * 0.1, positions(analyzer.profile, 165))
         analyzer.update(bilateral("left_knee", "right_knee", 120), 1.2, positions(analyzer.profile, 120))
-        update = analyzer.update(bilateral("left_knee", "right_knee", 115), 1.3, {"left_hip": None, "right_hip": (0.4, 0.5)})
+        update = analyzer.update(bilateral("left_knee", "right_knee", 115), 1.3, {"left_hip": None, "right_hip": None})
         self.assertEqual(update.phase, "ready")
         self.assertEqual(update.partial_reps, 1)
         self.assertIsNone(update.rep_result.score)

@@ -25,7 +25,7 @@ function prettyName(value: string) {
   return value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-function Waveform({ values }: { values: number[] }) {
+function Waveform({ values, label }: { values: number[]; label: string }) {
   const width = 640;
   const height = 180;
   const min = 55;
@@ -37,7 +37,7 @@ function Waveform({ values }: { values: number[] }) {
   }).join(" ");
 
   return (
-    <svg className="waveform" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label="Live knee angle waveform">
+    <svg className="waveform" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={`Live ${label} waveform`}>
       <defs>
         <linearGradient id="signalFill" x1="0" x2="0" y1="0" y2="1">
           <stop offset="0%" stopColor="#6ee7b7" stopOpacity="0.26" />
@@ -64,8 +64,9 @@ export default function App() {
   const hasSession = status === "live" || status === "starting";
   const isRunning = status === "live";
   const isStarting = status === "starting";
-  const primaryAngle = latest?.measurements.angles_deg[EXERCISES[exerciseId].angles[0]]?.value ?? null;
   const profile = EXERCISES[exerciseId];
+  const signalName = latest?.measurements.primary_signal.name ?? profile.angles[0];
+  const primaryAngle = latest?.measurements.primary_signal.value ?? null;
 
   const loadHistory = useCallback(async () => {
     try {
@@ -126,7 +127,7 @@ export default function App() {
             <canvas ref={canvasRef} />
             {!hasSession && <div className="camera-placeholder"><div className="camera-icon">⌖</div><b>Camera preview is off</b><span>Start a session to activate your camera and pose tracking.</span></div>}
             {hasSession && <div className="camera-label"><span className={`status-dot ${isRunning ? "on" : ""}`} />{isStarting ? "Preparing camera" : latest?.phase ? prettyName(latest.phase) : "Finding pose"}</div>}
-            <div className="camera-corner">{primaryAngle != null ? `${Math.round(primaryAngle)}°` : "—°"}<small>{prettyName(profile.angles[0])}</small></div>
+          <div className="camera-corner">{primaryAngle != null ? `${Math.round(primaryAngle)}°` : "—°"}<small>{prettyName(signalName)}</small></div>
           </div>
           <div className="camera-actions">
             <div className="camera-hint"><span>ⓘ</span> Keep both {profile.angles[0].includes("knee") ? "hips, knees, and ankles" : profile.angles[0].includes("hip") ? "shoulders, hips, and knees" : "shoulders, elbows, and wrists"} visible in a {prettyName(cameraView).toLowerCase()} view.</div>
@@ -141,14 +142,14 @@ export default function App() {
             <div className="metric-grid">
               <div className="metric-card"><span className="metric-label">COMPLETED REPS</span><strong>{latest?.rep_count ?? 0}<small> reps</small></strong><span className="metric-foot">Full range cycles</span></div>
               <div className="metric-card"><span className="metric-label">PARTIAL REPS</span><strong>{latest?.partial_rep_count ?? 0}</strong><span className="metric-foot">Not included in total</span></div>
-              <div className="metric-card wide"><span className="metric-label">{prettyName(profile.angles[0])} ANGLE</span><strong>{primaryAngle == null ? "—" : `${Math.round(primaryAngle)}°`}</strong><span className="metric-foot">Measured joint angle</span></div>
+              <div className="metric-card wide"><span className="metric-label">{prettyName(signalName)} ANGLE</span><strong>{primaryAngle == null ? "—" : `${Math.round(primaryAngle)}°`}</strong><span className="metric-foot">Measured from visible side</span></div>
             </div>
           </article>
 
           <article className="panel chart-panel">
-            <div className="panel-heading compact"><div><p className="eyebrow">MOVEMENT TRACE</p><h2>{prettyName(profile.angles[0])} waveform</h2></div><span className="chart-unit">DEGREES</span></div>
-            <div className="chart-wrap"><div className="axis-labels"><span>180°</span><span>115°</span><span>55°</span></div><Waveform values={signalHistory} /></div>
-            <div className="chart-footer"><span><i className="legend-line" />Measured {prettyName(profile.angles[0]).toLowerCase()}</span><span>{signalHistory.length} samples</span></div>
+            <div className="panel-heading compact"><div><p className="eyebrow">MOVEMENT TRACE</p><h2>{prettyName(signalName)} waveform</h2></div><span className="chart-unit">DEGREES</span></div>
+            <div className="chart-wrap"><div className="axis-labels"><span>180°</span><span>115°</span><span>55°</span></div><Waveform values={signalHistory} label={prettyName(signalName).toLowerCase()} /></div>
+            <div className="chart-footer"><span><i className="legend-line" />Measured {prettyName(signalName).toLowerCase()}</span><span>{signalHistory.length} samples</span></div>
           </article>
 
           <article className="panel trend-panel">
