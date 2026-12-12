@@ -76,6 +76,8 @@ class AngleRepAnalyzer:
     maximum_tracking_gap_seconds: float = 0.75
     phase: str = "calibrating"
     _calibration: list[float] = field(default_factory=list)
+    _alignment_calibration: dict[str, list[float]] = field(default_factory=dict)
+    _alignment_baselines: dict[str, float] = field(default_factory=dict)
     _baseline: float | None = None
     _trace: list[_BilateralSample] = field(default_factory=list)
     _last_time: float | None = None
@@ -109,8 +111,14 @@ class AngleRepAnalyzer:
 
         if self.phase == "calibrating":
             self._calibration.append(sample.signal)
+            self._collect_alignment_calibration(angles)
             if len(self._calibration) >= self.calibration_frames:
                 self._baseline = median(self._calibration)
+                self._alignment_baselines = {
+                    name: median(values)
+                    for name, values in self._alignment_calibration.items()
+                    if values
+                }
                 self.phase = "ready"
             return self._snapshot(sample.signal)
 
@@ -141,10 +149,12 @@ class AngleRepAnalyzer:
 
         if self.profile.direction == "lower":
             return_from_extreme = sample.signal - extreme
-            restored = sample.signal >= self._baseline - self.profile.entry_excursion_deg * 0.45
+            tolerance = self.profile.return_tolerance_deg or self.profile.entry_excursion_deg * 0.45
+            restored = sample.signal >= self._baseline - tolerance
         else:
             return_from_extreme = extreme - sample.signal
-            restored = sample.signal <= self._baseline + self.profile.entry_excursion_deg * 0.45
+            tolerance = self.profile.return_tolerance_deg or self.profile.entry_excursion_deg * 0.45
+            restored = sample.signal <= self._baseline + tolerance
         if self.phase == "eccentric" and return_from_extreme >= 8.0:
             self.phase = "concentric"
 
@@ -163,6 +173,47 @@ class AngleRepAnalyzer:
     @property
     def partial_reps(self) -> int:
         return self._partial
+
+    def current_alignment_check(self, angles: dict[str, AngleMeasurement]) -> dict | None:
+        if not self.profile.alignment_signals:
+            return None
+        observed = {
+            name: measurement.degrees
+            for name in self.profile.alignment_signals
+            if (measurement := angles.get(name)) is not None
+            and measurement.degrees is not None
+            and measurement.visibility >= self.minimum_visibility
+        }
+        if self.profile.alignment_mode == "stable_angle":
+            deviations = [
+                abs(value - self._alignment_baselines[name])
+                for name, value in observed.items()
+                if name in self._alignment_baselines
+            ]
+            value = max(deviations) if deviations else None
+            correct = value is not None and value <= self.profile.alignment_target_min_deg
+        else:
+            value = min(observed.values()) if observed else None
+            correct = value is not None and value >= self.profile.alignment_target_min_deg
+        return {
+            "name": self.profile.alignment_label,
+            "mode": self.profile.alignment_mode,
+            "status": "unavailable" if value is None else "correct" if correct else "adjust",
+            "value_deg": value,
+            "target_deg": self.profile.alignment_target_min_deg,
+        }
+
+    def _collect_alignment_calibration(self, angles: dict[str, AngleMeasurement]) -> None:
+        if not self.profile.alignment_signals:
+            return
+        for name in self.profile.alignment_signals:
+            measurement = angles.get(name)
+            if (
+                measurement is not None
+                and measurement.degrees is not None
+                and measurement.visibility >= self.minimum_visibility
+            ):
+                self._alignment_calibration.setdefault(name, []).append(measurement.degrees)
 
     def _sample(
         self,
@@ -226,6 +277,7 @@ class AngleRepAnalyzer:
             self.phase = "tracking_lost"
         if self._baseline is None:
             self._calibration.clear()
+            self._alignment_calibration.clear()
         self._last_time = timestamp_s
         return self._snapshot(None, result, ("Keep the required joints visible in the selected camera view.",))
 
@@ -245,19 +297,23 @@ class AngleRepAnalyzer:
         duration = end_time_s - start
         rom = abs(self._baseline - extreme) if self._baseline is not None else 0.0
         valid = self.minimum_rep_seconds <= duration <= self.maximum_rep_seconds and rom >= self.profile.minimum_rom_deg
+        if self.profile.rest_min_angle_deg is not None:
+            valid = valid and self._baseline is not None and self._baseline >= self.profile.rest_min_angle_deg
+        if self.profile.completion_extreme_max_deg is not None:
+            valid = valid and extreme <= self.profile.completion_extreme_max_deg
         if not valid:
             self._partial += 1
             result = AngleRepResult(self._completed + self._partial, self.profile.exercise_id, self.profile.signal_label,
                                     True, False, False, None, "rep range or duration did not meet the completion threshold",
                                     start, end_time_s, extreme, rom)
         else:
-            alignment_angle = _body_alignment_angle(trace, self.profile)
+            alignment_angle = _form_measure(trace, self.profile, self._alignment_baselines)
             if self.profile.alignment_signals and alignment_angle is None:
                 self._completed += 1
                 result = AngleRepResult(
                     self._completed + self._partial, self.profile.exercise_id, self.profile.signal_label,
                     True, True, False, None,
-                    "shoulder-to-ankle body alignment was not visible for enough of the rep",
+                    f"{self.profile.alignment_label.replace('_', ' ')} was not visible for enough of the rep",
                     start, end_time_s, extreme, rom,
                 )
                 self._trace.clear()
@@ -318,10 +374,15 @@ class AngleRepAnalyzer:
         if alignment_angle is not None:
             measured_angle = alignment_angle
             alignment_value = _alignment_score(measured_angle, self.profile)
+            alignment_note = (
+                "Keep your upper arm steady and elbow close to your side."
+                if self.profile.alignment_mode == "stable_angle"
+                else "Keep your shoulders, hips, and ankles in one straight line."
+            )
             criteria.append(
                 AngleRepCriterion(
-                    "body_line_alignment", measured_angle, "degrees", alignment_value, 0.20,
-                    "Keep your shoulders, hips, and ankles in one straight line.",
+                    self.profile.alignment_label, measured_angle, "degrees", alignment_value, 0.20,
+                    alignment_note,
                 )
             )
         return tuple(criteria)
@@ -368,20 +429,38 @@ def _movement_path_excess(trace: tuple[_BilateralSample, ...]) -> float | None:
     return sum(excesses) / len(excesses) if excesses else None
 
 
-def _body_alignment_angle(trace: tuple[_BilateralSample, ...], profile: ExerciseProfile) -> float | None:
-    """Median worst-side shoulder/hip/ankle angle, requiring evidence through most of a rep."""
+def _form_measure(
+    trace: tuple[_BilateralSample, ...],
+    profile: ExerciseProfile,
+    baselines: dict[str, float],
+) -> float | None:
+    """Median worst-side form measure, requiring visible evidence through most of a rep."""
     if profile.alignment_signals is None:
         return None
-    angles = [
-        min(values)
-        for sample in trace
-        if (values := [value for value in (sample.left_alignment_deg, sample.right_alignment_deg) if value is not None])
-    ]
+    measures: list[float] = []
+    for sample in trace:
+        sides = dict(zip(profile.alignment_signals, (sample.left_alignment_deg, sample.right_alignment_deg)))
+        if profile.alignment_mode == "stable_angle":
+            values = [abs(value - baselines[name]) for name, value in sides.items() if value is not None and name in baselines]
+            if values:
+                measures.append(max(values))
+        else:
+            values = [value for value in sides.values() if value is not None]
+            if values:
+                measures.append(min(values))
     required = max(3, ceil(len(trace) * 0.7))
-    return median(angles) if len(angles) >= required else None
+    return median(measures) if len(measures) >= required else None
 
 
 def _alignment_score(angle: float, profile: ExerciseProfile) -> float:
+    if profile.alignment_mode == "stable_angle":
+        if angle <= profile.alignment_target_min_deg:
+            return 100.0
+        if angle >= profile.alignment_hard_min_deg:
+            return 0.0
+        return 100.0 * (profile.alignment_hard_min_deg - angle) / (
+            profile.alignment_hard_min_deg - profile.alignment_target_min_deg
+        )
     if angle >= profile.alignment_target_min_deg:
         return 100.0
     if angle <= profile.alignment_hard_min_deg:

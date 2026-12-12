@@ -166,7 +166,7 @@ Every exercise declares what the camera can measure, which joints must be visibl
 | Deadlift | Hip hinge plus knee/hip angles | Hinge/range, torso posture, knee/hip coordination, lockout, tempo; bar path only with actual object tracking |
 | Bench press | Elbow flexion plus shoulder/wrist relationship | Range, elbow symmetry/flare when view permits, tempo; bar path only with actual object tracking and bench setup confirmed |
 
-The current MVP implements a push-up body-line measurement as the shoulder-hip-ankle angle, reports a live alignment cue, and includes the median worst-side deviation in the rep score. Alignment evidence must be visible for at least 70% of the rep; otherwise the rep is completed but left unscored. The 165-degree target and 135-degree hard floor are experimental defaults, not validated coaching standards.
+The current MVP implements shoulder-hip-ankle alignment for push-ups and shoulder presses, with a live correct/adjust cue and an alignment score. Bicep curls use side-view support, calibrated upper-arm angle stability feedback, a minimum extended-arm rest angle, a deep-curl limit, and a tight return tolerance. Alignment evidence must be visible for at least 70% of the rep; otherwise the rep is completed but left unscored. The angle targets are experimental defaults, not validated coaching standards.
 
 Scoring rules:
 

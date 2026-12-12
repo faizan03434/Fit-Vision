@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { usePoseSession } from "./hooks";
 
 const EXERCISES = {
-  squat: { label: "Squat", angles: ["left_knee", "right_knee"], views: ["side", "three_quarter"] },
-  bicep_curl: { label: "Bicep Curl", angles: ["left_elbow", "right_elbow"], views: ["front", "three_quarter"] },
-  pushup: { label: "Push-up", angles: ["left_elbow", "right_elbow"], views: ["side", "three_quarter"] },
-  bench_press: { label: "Bench Press", angles: ["left_elbow", "right_elbow"], views: ["side", "three_quarter"] },
-  shoulder_press: { label: "Shoulder Press", angles: ["left_elbow", "right_elbow"], views: ["front", "three_quarter"] },
-  deadlift: { label: "Deadlift", angles: ["left_hip", "right_hip"], views: ["side", "three_quarter"] },
+  squat: { label: "Squat", angles: ["left_knee", "right_knee"], views: ["side", "three_quarter"], formLabel: null },
+  bicep_curl: { label: "Bicep Curl", angles: ["left_elbow", "right_elbow"], views: ["side", "front", "three_quarter"], formLabel: "ELBOW POSITION" },
+  pushup: { label: "Push-up", angles: ["left_elbow", "right_elbow"], views: ["side", "three_quarter"], formLabel: "BODY LINE" },
+  bench_press: { label: "Bench Press", angles: ["left_elbow", "right_elbow"], views: ["side", "three_quarter"], formLabel: null },
+  shoulder_press: { label: "Shoulder Press", angles: ["left_elbow", "right_elbow"], views: ["front", "three_quarter"], formLabel: "BODY LINE" },
+  deadlift: { label: "Deadlift", angles: ["left_hip", "right_hip"], views: ["side", "three_quarter"], formLabel: null },
 } as const;
 
 type ExerciseId = keyof typeof EXERCISES;
@@ -67,19 +67,19 @@ export default function App() {
   const profile = EXERCISES[exerciseId];
   const signalName = latest?.measurements.primary_signal.name ?? profile.angles[0];
   const primaryAngle = latest?.measurements.primary_signal.value ?? null;
-  const bodyLineSamples = ["left_body_line", "right_body_line"]
-    .map((name) => latest?.measurements.angles_deg[name])
-    .filter((measurement): measurement is NonNullable<typeof measurement> =>
-      measurement?.value != null && measurement.visibility >= 0.6)
-    .map((measurement) => measurement.value as number);
-  const bodyLineAngle = bodyLineSamples.length ? Math.min(...bodyLineSamples) : null;
-  const jointsToShow = exerciseId === "pushup"
-    ? "shoulders, elbows, wrists, hips, and ankles"
+  const formCheck = latest?.measurements.form_check;
+  const jointsToShow = exerciseId === "bicep_curl"
+    ? "one shoulder, elbow, wrist, and hip on the working arm"
+    : exerciseId === "pushup" || exerciseId === "shoulder_press"
+      ? "shoulders, elbows, wrists, hips, and ankles"
     : profile.angles[0].includes("knee")
       ? "hips, knees, and ankles"
       : profile.angles[0].includes("hip")
         ? "shoulders, hips, and knees"
         : "shoulders, elbows, and wrists";
+  const calibrationHint = exerciseId === "bicep_curl"
+    ? "Fully extend the working arm and hold still to calibrate."
+    : "Hold a steady standing position to calibrate.";
 
   const loadHistory = useCallback(async () => {
     try {
@@ -156,7 +156,7 @@ export default function App() {
               <div className="metric-card"><span className="metric-label">COMPLETED REPS</span><strong>{latest?.rep_count ?? 0}<small> reps</small></strong><span className="metric-foot">Full range cycles</span></div>
               <div className="metric-card"><span className="metric-label">PARTIAL REPS</span><strong>{latest?.partial_rep_count ?? 0}</strong><span className="metric-foot">Not included in total</span></div>
               <div className="metric-card wide"><span className="metric-label">{prettyName(signalName)} ANGLE</span><strong>{primaryAngle == null ? "—" : `${Math.round(primaryAngle)}°`}</strong><span className="metric-foot">Measured from visible side</span></div>
-              {exerciseId === "pushup" && <div className="metric-card wide"><span className="metric-label">BODY LINE</span><strong>{bodyLineAngle == null ? "—" : bodyLineAngle >= 165 ? "STRAIGHT" : "ADJUST"}{bodyLineAngle != null && <small> {Math.round(bodyLineAngle)}°</small>}</strong><span className="metric-foot">Shoulder–hip–ankle alignment</span></div>}
+              {profile.formLabel && <div className="metric-card wide"><span className="metric-label">{profile.formLabel}</span><strong>{formCheck?.status === "correct" ? "CORRECT" : formCheck?.status === "adjust" ? "ADJUST" : "—"}{formCheck?.value_deg != null && <small> {formCheck.mode === "stable_angle" ? "Δ" : ""}{Math.round(formCheck.value_deg)}°</small>}</strong><span className="metric-foot">{exerciseId === "bicep_curl" ? "Keep the upper arm steady" : "Shoulder–hip–ankle alignment"}</span></div>}
             </div>
           </article>
 
@@ -175,7 +175,7 @@ export default function App() {
 
           <article className="panel feedback-panel">
             <div className="panel-heading compact"><div><p className="eyebrow">COACHING CUE</p><h2>Form feedback</h2></div><span className="cue-icon">✳</span></div>
-            {latest?.feedback.length ? <ul className="feedback-list">{latest.feedback.map((message) => <li key={message}>{message}</li>)}</ul> : <p className="quiet-message">{status === "live" ? "Hold a steady standing position to calibrate." : "Your live coaching cues will appear here."}</p>}
+            {latest?.feedback.length ? <ul className="feedback-list">{latest.feedback.map((message) => <li key={message}>{message}</li>)}</ul> : <p className="quiet-message">{status === "live" ? calibrationHint : "Your live coaching cues will appear here."}</p>}
           </article>
         </div>
 

@@ -66,6 +66,7 @@ def exercise_frame_payload(session_id: str, frame_id: int, timestamp_ms: int, ex
         if profile.left_signal.endswith("elbow"):
             length = 0.18
             landmarks[shoulder_i] = {"x": center, "y": 0.30, "z": 0.0, "visibility": 0.99}
+            landmarks[hip_i] = {"x": center, "y": 0.55, "z": 0.0, "visibility": 0.99}
             landmarks[elbow_i] = {"x": center, "y": 0.48, "z": 0.0, "visibility": 0.99}
             landmarks[wrist_i] = {
                 "x": center + sign * length * sin(alpha) * 720 / 1280,
@@ -88,7 +89,7 @@ def exercise_frame_payload(session_id: str, frame_id: int, timestamp_ms: int, ex
         translate((15, 16), delta)
     else:
         translate((11, 13, 15, 12, 14, 16), delta)
-    if exercise_id == "pushup":
+    if exercise_id in ("pushup", "shoulder_press"):
         for shoulder_i, hip_i, ankle_i, center in ((11, 23, 27, 0.40), (12, 24, 28, 0.60)):
             landmarks[shoulder_i] = {"x": center, "y": 0.30 + delta, "z": 0.0, "visibility": 0.99}
             landmarks[hip_i] = {"x": center, "y": 0.55, "z": 0.0, "visibility": 0.99}
@@ -119,6 +120,11 @@ class ApiIntegrationTests(unittest.TestCase):
         pushup = next(item for item in exercises if item["id"] == "pushup")
         self.assertIn("body_alignment", pushup["capabilities"])
         self.assertEqual(pushup["alignment_angles"], ["left_body_line", "right_body_line"])
+        shoulder_press = next(item for item in exercises if item["id"] == "shoulder_press")
+        self.assertIn("body_alignment", shoulder_press["capabilities"])
+        bicep_curl = next(item for item in exercises if item["id"] == "bicep_curl")
+        self.assertIn("side", bicep_curl["camera_views"])
+        self.assertIn("joint_stability", bicep_curl["capabilities"])
 
     def test_rejects_exercise_not_yet_implemented(self):
         response = self.client.post("/api/sessions", json={"exercise_id": "yoga"})
@@ -175,6 +181,33 @@ class ApiIntegrationTests(unittest.TestCase):
         self.assertTrue(any("straight line" in message for message in response["feedback"]))
         self.client.post(f"/api/sessions/{session_id}/finish")
 
+    def test_shoulder_press_reports_live_body_alignment_status(self):
+        created = self.client.post("/api/sessions", json={"exercise_id": "shoulder_press"}).json()
+        session_id = created["session_id"]
+        with self.client.websocket_connect(f"/api/ws/pose/{session_id}") as socket:
+            payload = exercise_frame_payload(session_id, 0, 1000, "shoulder_press", 90)
+            socket.send_json(payload)
+            response = socket.receive_json()
+        self.assertEqual(response["measurements"]["form_check"]["status"], "correct")
+        self.assertTrue(response["measurements"]["form_check"]["value_deg"] >= 165)
+        self.client.post(f"/api/sessions/{session_id}/finish")
+
+    def test_bicep_side_view_reports_elbow_position_adjustment(self):
+        created = self.client.post("/api/sessions", json={"exercise_id": "bicep_curl"}).json()
+        session_id = created["session_id"]
+        with self.client.websocket_connect(f"/api/ws/pose/{session_id}") as socket:
+            for frame_id in range(12):
+                socket.send_json(exercise_frame_payload(session_id, frame_id, 1000 + frame_id * 100, "bicep_curl", 165))
+                response = socket.receive_json()
+            self.assertEqual(response["measurements"]["form_check"]["status"], "correct")
+            payload = exercise_frame_payload(session_id, 12, 2200, "bicep_curl", 165)
+            payload["landmarks"][13]["x"] += 0.10
+            socket.send_json(payload)
+            response = socket.receive_json()
+        self.assertEqual(response["measurements"]["form_check"]["status"], "adjust")
+        self.assertTrue(any("upper arm steady" in message for message in response["feedback"]))
+        self.client.post(f"/api/sessions/{session_id}/finish")
+
     def test_session_rejects_a_camera_view_not_supported_by_its_profile(self):
         response = self.client.post("/api/sessions", json={"exercise_id": "squat"})
         session_id = response.json()["session_id"]
@@ -217,6 +250,8 @@ class ApiIntegrationTests(unittest.TestCase):
                 session_id = created["session_id"]
                 baseline = 90 if profile.direction == "higher" else 165
                 values = [baseline] * 12 + (high_sequence if profile.direction == "higher" else low_sequence)
+                if exercise_id == "bicep_curl":
+                    values = [baseline] * 12 + [150, 135, 120, 105, 90, 75, 60, 50, 50, 50, 60, 75, 90, 105, 120, 135, 150, 160, 165]
                 events = []
                 phases = []
                 signals = []

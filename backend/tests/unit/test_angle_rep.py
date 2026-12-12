@@ -13,6 +13,8 @@ def bilateral(left_name, right_name, angle, alignment=180.0):
     if left_name.endswith("elbow") and alignment is not None:
         measurements["left_body_line"] = AngleMeasurement("left_body_line", alignment, "image_2d", 0.98)
         measurements["right_body_line"] = AngleMeasurement("right_body_line", alignment, "image_2d", 0.98)
+        measurements["left_shoulder"] = AngleMeasurement("left_shoulder", alignment, "image_2d", 0.98)
+        measurements["right_shoulder"] = AngleMeasurement("right_shoulder", alignment, "image_2d", 0.98)
     return measurements
 
 
@@ -40,6 +42,8 @@ class AngleRepAnalyzerTests(unittest.TestCase):
                     update = analyzer.update(bilateral(profile.left_signal, profile.right_signal, base), frame * 0.1, positions(profile, base))
                 self.assertEqual(update.phase, "ready")
                 trace = up if profile.direction == "higher" else down
+                if exercise_id == "bicep_curl":
+                    trace = (150, 135, 118, 100, 82, 70, 62, 55, 62, 75, 95, 118, 140, 155, 165)
                 result = None
                 t = analyzer.calibration_frames * 0.1
                 for value in trace:
@@ -176,6 +180,53 @@ class AngleRepAnalyzerTests(unittest.TestCase):
         self.assertTrue(result.completed)
         self.assertFalse(result.scorable)
         self.assertIn("alignment", result.reason)
+
+    def test_bicep_curl_requires_full_extension_and_full_curl_range(self):
+        analyzer = AngleRepAnalyzer.for_exercise("bicep_curl")
+        profile = analyzer.profile
+        for frame in range(analyzer.calibration_frames):
+            analyzer.update(bilateral(profile.left_signal, profile.right_signal, 165), frame * 0.1, positions(profile, 165))
+        shallow = [140, 120, 100, 120, 140, 155, 165]
+        partial = None
+        t = analyzer.calibration_frames * 0.1
+        for value in shallow:
+            update = analyzer.update(bilateral(profile.left_signal, profile.right_signal, value), t, positions(profile, value))
+            t += 0.1
+            if update.rep_result:
+                partial = update.rep_result
+        self.assertIsNotNone(partial)
+        self.assertFalse(partial.valid)
+        self.assertEqual(analyzer.completed_reps, 0)
+
+        full = [145, 125, 105, 85, 70, 60, 55, 62, 75, 95, 120, 145, 157, 165]
+        complete = None
+        for value in full:
+            update = analyzer.update(bilateral(profile.left_signal, profile.right_signal, value), t, positions(profile, value))
+            t += 0.1
+            if update.rep_result:
+                complete = update.rep_result
+        self.assertIsNotNone(complete)
+        self.assertTrue(complete.valid)
+        self.assertTrue(complete.scorable)
+        self.assertIn("elbow_position", [criterion.name for criterion in complete.criteria])
+
+    def test_bicep_elbow_position_check_uses_calibrated_upper_arm_angle(self):
+        analyzer = AngleRepAnalyzer.for_exercise("bicep_curl")
+        profile = analyzer.profile
+        for frame in range(analyzer.calibration_frames):
+            analyzer.update(
+                bilateral(profile.left_signal, profile.right_signal, 165, alignment=175),
+                frame * 0.1,
+                positions(profile, 165),
+            )
+        correct = analyzer.current_alignment_check(
+            bilateral(profile.left_signal, profile.right_signal, 165, alignment=174)
+        )
+        adjust = analyzer.current_alignment_check(
+            bilateral(profile.left_signal, profile.right_signal, 165, alignment=145)
+        )
+        self.assertEqual(correct["status"], "correct")
+        self.assertEqual(adjust["status"], "adjust")
 
 
 if __name__ == "__main__":

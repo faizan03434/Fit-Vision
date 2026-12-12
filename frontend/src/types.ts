@@ -32,6 +32,13 @@ export type PoseResult = {
     primary_signal: { name: string; value: number | null };
     velocity_per_second: number | null;
     trajectory: unknown;
+    form_check: {
+      name: string;
+      mode: "straight_line" | "stable_angle";
+      status: "correct" | "adjust" | "unavailable";
+      value_deg: number | null;
+      target_deg: number;
+    } | null;
   };
   feedback: string[];
   rep_event: RepEvent | null;

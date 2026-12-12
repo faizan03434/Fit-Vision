@@ -7,6 +7,7 @@ from typing import Literal
 
 
 Direction = Literal["lower", "higher"]
+AlignmentMode = Literal["straight_line", "stable_angle"]
 
 
 @dataclass(frozen=True)
@@ -31,14 +32,27 @@ class ExerciseProfile:
     alignment_signals: tuple[str, str] | None = None
     alignment_target_min_deg: float = 165.0
     alignment_hard_min_deg: float = 135.0
+    alignment_mode: AlignmentMode = "straight_line"
+    alignment_label: str = "body_line_alignment"
+    return_tolerance_deg: float | None = None
+    rest_min_angle_deg: float | None = None
+    completion_extreme_max_deg: float | None = None
 
 
 EXERCISE_PROFILES: dict[str, ExerciseProfile] = {
     "squat": ExerciseProfile("squat", "Squat", "left_knee", "right_knee", "lower", 35, 25, 60, 70, 105, 55, 145, ("side", "three_quarter"), "knee_angle", "left_hip", "right_hip"),
-    "bicep_curl": ExerciseProfile("bicep_curl", "Bicep Curl", "left_elbow", "right_elbow", "lower", 30, 25, 45, 40, 75, 20, 140, ("front", "three_quarter"), "elbow_angle", "left_wrist", "right_wrist"),
-    "pushup": ExerciseProfile("pushup", "Push-up", "left_elbow", "right_elbow", "lower", 35, 25, 45, 70, 110, 45, 150, ("side", "three_quarter"), "elbow_angle", "left_shoulder", "right_shoulder", alignment_signals=("left_body_line", "right_body_line")),
+    "bicep_curl": ExerciseProfile(
+        "bicep_curl", "Bicep Curl", "left_elbow", "right_elbow", "lower",
+        35, 25, 80, 40, 65, 20, 115, ("side", "front", "three_quarter"),
+        "elbow_angle", "left_wrist", "right_wrist",
+        alignment_signals=("left_shoulder", "right_shoulder"),
+        alignment_target_min_deg=8, alignment_hard_min_deg=30,
+        alignment_mode="stable_angle", alignment_label="elbow_position",
+        return_tolerance_deg=10, rest_min_angle_deg=155, completion_extreme_max_deg=75,
+    ),
+    "pushup": ExerciseProfile("pushup", "Push-up", "left_elbow", "right_elbow", "lower", 35, 25, 45, 70, 110, 45, 150, ("side", "three_quarter"), "elbow_angle", "left_shoulder", "right_shoulder", alignment_signals=("left_body_line", "right_body_line"), alignment_label="body_line_alignment"),
     "bench_press": ExerciseProfile("bench_press", "Bench Press", "left_elbow", "right_elbow", "lower", 35, 25, 45, 70, 110, 45, 155, ("side", "three_quarter"), "elbow_angle", "left_wrist", "right_wrist"),
-    "shoulder_press": ExerciseProfile("shoulder_press", "Shoulder Press", "left_elbow", "right_elbow", "higher", 30, 25, 45, 155, 180, 100, 180, ("front", "three_quarter"), "elbow_extension_angle", "left_wrist", "right_wrist"),
+    "shoulder_press": ExerciseProfile("shoulder_press", "Shoulder Press", "left_elbow", "right_elbow", "higher", 30, 25, 45, 155, 180, 100, 180, ("front", "three_quarter"), "elbow_extension_angle", "left_wrist", "right_wrist", alignment_signals=("left_body_line", "right_body_line"), alignment_label="body_line_alignment"),
     "deadlift": ExerciseProfile("deadlift", "Deadlift", "left_hip", "right_hip", "lower", 30, 25, 40, 70, 110, 35, 150, ("side", "three_quarter"), "hip_angle", "left_wrist", "right_wrist"),
 }
 
@@ -56,9 +70,12 @@ def list_profiles() -> list[dict]:
             "required_angles": [profile.left_signal, profile.right_signal],
             "camera_views": list(profile.camera_views),
             "capabilities": ["rep_counting", "angle_waveform", "body_joint_path_score", "rep_score", "feedback"]
-            + (["body_alignment"] if profile.alignment_signals else []),
+            + (["body_alignment"] if profile.alignment_signals and profile.alignment_mode == "straight_line" else [])
+            + (["joint_stability"] if profile.alignment_signals and profile.alignment_mode == "stable_angle" else []),
             "trajectory_landmarks": [profile.left_trajectory_landmark, profile.right_trajectory_landmark],
             "alignment_angles": list(profile.alignment_signals) if profile.alignment_signals else [],
+            "alignment_label": profile.alignment_label if profile.alignment_signals else None,
+            "alignment_mode": profile.alignment_mode if profile.alignment_signals else None,
             "equipment_trajectory": profile.equipment_trajectory,
         }
         for profile in EXERCISE_PROFILES.values()
