@@ -231,6 +231,33 @@ class AngleRepAnalyzerTests(unittest.TestCase):
         self.assertTrue(complete.scorable)
         self.assertIn("elbow_position", [criterion.name for criterion in complete.criteria])
 
+    def test_bicep_full_rep_accepts_camera_angle_variance_with_arm_extended(self):
+        analyzer = AngleRepAnalyzer.for_exercise("bicep_curl")
+        profile = analyzer.profile
+        for frame in range(analyzer.calibration_frames):
+            analyzer.update(
+                bilateral(profile.left_signal, profile.right_signal, 150, alignment=175),
+                frame * 0.1,
+                positions(profile, 150),
+            )
+        result = None
+        t = analyzer.calibration_frames * 0.1
+        # A camera-measured 150-degree rest angle is still a fully extended arm.
+        # The shoulder angle shifts slightly during the curl while the elbow stays controlled.
+        for value in [135, 120, 105, 95, 90, 85, 90, 105, 120, 135, 150]:
+            update = analyzer.update(
+                bilateral(profile.left_signal, profile.right_signal, value, alignment=163),
+                t,
+                positions(profile, value),
+            )
+            t += 0.1
+            if update.rep_result:
+                result = update.rep_result
+        self.assertIsNotNone(result)
+        self.assertTrue(result.valid)
+        self.assertTrue(result.scorable)
+        self.assertEqual(analyzer.completed_reps, 1)
+
     def test_bicep_elbow_position_check_uses_calibrated_upper_arm_angle(self):
         analyzer = AngleRepAnalyzer.for_exercise("bicep_curl")
         profile = analyzer.profile
