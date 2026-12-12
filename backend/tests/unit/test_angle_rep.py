@@ -5,11 +5,15 @@ from app.exercises.profiles import EXERCISE_PROFILES
 from app.vision.geometry import AngleMeasurement
 
 
-def bilateral(left_name, right_name, angle):
-    return {
+def bilateral(left_name, right_name, angle, alignment=180.0):
+    measurements = {
         left_name: AngleMeasurement(left_name, angle, "world_3d", 0.98),
         right_name: AngleMeasurement(right_name, angle, "world_3d", 0.98),
     }
+    if left_name.endswith("elbow") and alignment is not None:
+        measurements["left_body_line"] = AngleMeasurement("left_body_line", alignment, "image_2d", 0.98)
+        measurements["right_body_line"] = AngleMeasurement("right_body_line", alignment, "image_2d", 0.98)
+    return measurements
 
 
 def unilateral(signal_name, angle):
@@ -50,7 +54,7 @@ class AngleRepAnalyzerTests(unittest.TestCase):
                 self.assertGreaterEqual(result.score, 0)
                 self.assertLessEqual(result.score, 100)
                 self.assertEqual(result.exercise_id, exercise_id)
-                self.assertEqual(len(result.criteria), 4)
+                self.assertEqual(len(result.criteria), 5 if profile.alignment_signals else 4)
 
     def test_one_visible_side_provides_live_metrics_and_a_rep_score(self):
         analyzer = AngleRepAnalyzer.for_exercise("squat")
@@ -122,6 +126,56 @@ class AngleRepAnalyzerTests(unittest.TestCase):
         self.assertFalse(result.valid)
         self.assertFalse(result.scorable)
         self.assertEqual(analyzer.completed_reps, 0)
+
+    def test_pushup_score_includes_body_line_and_penalizes_sag_or_pike(self):
+        def run(alignment):
+            analyzer = AngleRepAnalyzer.for_exercise("pushup")
+            profile = analyzer.profile
+            for frame in range(analyzer.calibration_frames):
+                analyzer.update(bilateral(profile.left_signal, profile.right_signal, 165), frame * 0.1, positions(profile, 165))
+            sequence = [150, 135, 120, 105, 92, 88, 94, 105, 118, 132, 150, 162]
+            result = None
+            t = analyzer.calibration_frames * 0.1
+            for value in sequence:
+                update = analyzer.update(
+                    bilateral(profile.left_signal, profile.right_signal, value, alignment),
+                    t,
+                    positions(profile, value),
+                )
+                t += 0.1
+                if update.rep_result:
+                    result = update.rep_result
+            return result
+
+        straight_rep = run(180.0)
+        bent_rep = run(145.0)
+        self.assertTrue(straight_rep.scorable)
+        self.assertTrue(bent_rep.scorable)
+        straight = next(item for item in straight_rep.criteria if item.name == "body_line_alignment")
+        bent = next(item for item in bent_rep.criteria if item.name == "body_line_alignment")
+        self.assertEqual(straight.score, 100)
+        self.assertLess(bent.score, straight.score)
+
+    def test_pushup_without_visible_body_line_is_completed_but_unscorable(self):
+        analyzer = AngleRepAnalyzer.for_exercise("pushup")
+        profile = analyzer.profile
+        for frame in range(analyzer.calibration_frames):
+            analyzer.update(bilateral(profile.left_signal, profile.right_signal, 165, alignment=None), frame * 0.1, positions(profile, 165))
+        sequence = [150, 135, 120, 105, 92, 88, 94, 105, 118, 132, 150, 162]
+        result = None
+        t = analyzer.calibration_frames * 0.1
+        for value in sequence:
+            update = analyzer.update(
+                bilateral(profile.left_signal, profile.right_signal, value, alignment=None),
+                t,
+                positions(profile, value),
+            )
+            t += 0.1
+            if update.rep_result:
+                result = update.rep_result
+        self.assertTrue(result.completed)
+        self.assertFalse(result.scorable)
+        self.assertIn("alignment", result.reason)
 
 
 if __name__ == "__main__":

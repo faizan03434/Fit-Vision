@@ -4,7 +4,7 @@ Real-time exercise monitoring built around browser-side pose capture and a FastA
 
 ## Current implementation
 
-The current MVP contains a versioned pose-frame contract, landmark validation and smoothing, camera-aware joint-angle calculation, profile-driven rep phases, and trace scores that use measured range, left-right symmetry, the observed path of exercise-specific body joints, and tempo. It includes a FastAPI WebSocket, a React browser-camera dashboard, and SQLite-backed session and rep history. All six profiles are experimental and have only been exercised with synthetic traces so far. PostgreSQL is configurable but has not been integration-tested. Exercise auto-recognition, actual barbell detection, and human-movement validation are not implemented yet.
+The current MVP contains a versioned pose-frame contract, landmark validation and smoothing, camera-aware joint-angle calculation, profile-driven rep phases, and trace scores that use measured range, the observed path of exercise-specific body joints, and tempo. Left-right symmetry is scored when both sides are visible. Push-ups also check the shoulder-hip-ankle body line and show a live alignment indicator. It includes a FastAPI WebSocket, a React browser-camera dashboard, and SQLite-backed session and rep history. All six profiles and form thresholds are experimental and have only been exercised with synthetic traces so far. PostgreSQL is configurable but has not been integration-tested. Exercise auto-recognition, actual barbell detection, and human-movement validation are not implemented yet.
 
 ## Run the current tests
 

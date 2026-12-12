@@ -166,6 +166,19 @@ async def pose_stream(websocket: WebSocket, session_id: str) -> None:
                 "tracking_lost" if update.phase == "tracking_lost" else "active"
             )
             exercise_profile = session.analyzer.profile
+            feedback = list(update.feedback)
+            if exercise_profile.alignment_signals:
+                body_angles = [
+                    angles[name].degrees
+                    for name in exercise_profile.alignment_signals
+                    if name in angles
+                    and angles[name].degrees is not None
+                    and angles[name].visibility >= session.analyzer.minimum_visibility
+                ]
+                if body_angles and min(body_angles) < exercise_profile.alignment_target_min_deg:
+                    feedback.insert(0, "Keep your shoulders, hips, and ankles in one straight line.")
+                elif not body_angles:
+                    feedback.insert(0, "Keep your shoulders, hips, and ankles visible in the side view.")
             result = PoseResult(
                 session_id=session_id,
                 frame_id=frame.frame_id,
@@ -180,7 +193,7 @@ async def pose_stream(websocket: WebSocket, session_id: str) -> None:
                     "velocity_per_second": velocity,
                     "trajectory": None,
                 },
-                feedback=list(update.feedback),
+                feedback=feedback,
                 rep_event=rep_event,
             )
             await websocket.send_json(result.model_dump())

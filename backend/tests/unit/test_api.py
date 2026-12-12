@@ -88,6 +88,11 @@ def exercise_frame_payload(session_id: str, frame_id: int, timestamp_ms: int, ex
         translate((15, 16), delta)
     else:
         translate((11, 13, 15, 12, 14, 16), delta)
+    if exercise_id == "pushup":
+        for shoulder_i, hip_i, ankle_i, center in ((11, 23, 27, 0.40), (12, 24, 28, 0.60)):
+            landmarks[shoulder_i] = {"x": center, "y": 0.30 + delta, "z": 0.0, "visibility": 0.99}
+            landmarks[hip_i] = {"x": center, "y": 0.55, "z": 0.0, "visibility": 0.99}
+            landmarks[ankle_i] = {"x": center, "y": 0.80, "z": 0.0, "visibility": 0.99}
     return payload
 
 
@@ -111,6 +116,9 @@ class ApiIntegrationTests(unittest.TestCase):
         exercise = exercises[0]
         self.assertFalse(exercise["equipment_trajectory"])
         self.assertEqual(exercise["status"], "experimental")
+        pushup = next(item for item in exercises if item["id"] == "pushup")
+        self.assertIn("body_alignment", pushup["capabilities"])
+        self.assertEqual(pushup["alignment_angles"], ["left_body_line", "right_body_line"])
 
     def test_rejects_exercise_not_yet_implemented(self):
         response = self.client.post("/api/sessions", json={"exercise_id": "yoga"})
@@ -152,6 +160,20 @@ class ApiIntegrationTests(unittest.TestCase):
         self.assertEqual(response["type"], "pose_result")
         self.assertIsNotNone(response["measurements"]["angles_deg"]["left_knee"]["value"])
         self.assertIsNotNone(response["measurements"]["primary_signal"]["value"])
+
+    def test_pushup_live_feedback_reports_a_non_straight_body_line(self):
+        created = self.client.post("/api/sessions", json={"exercise_id": "pushup"}).json()
+        session_id = created["session_id"]
+        with self.client.websocket_connect(f"/api/ws/pose/{session_id}") as socket:
+            payload = exercise_frame_payload(session_id, 0, 1000, "pushup", 165)
+            for ankle_i, center in ((27, 0.40), (28, 0.60)):
+                payload["landmarks"][ankle_i]["x"] = center + 0.0904
+                payload["landmarks"][ankle_i]["y"] = 0.7415
+            socket.send_json(payload)
+            response = socket.receive_json()
+        self.assertLess(response["measurements"]["angles_deg"]["left_body_line"]["value"], 165)
+        self.assertTrue(any("straight line" in message for message in response["feedback"]))
+        self.client.post(f"/api/sessions/{session_id}/finish")
 
     def test_session_rejects_a_camera_view_not_supported_by_its_profile(self):
         response = self.client.post("/api/sessions", json={"exercise_id": "squat"})

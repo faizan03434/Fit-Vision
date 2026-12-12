@@ -67,6 +67,19 @@ export default function App() {
   const profile = EXERCISES[exerciseId];
   const signalName = latest?.measurements.primary_signal.name ?? profile.angles[0];
   const primaryAngle = latest?.measurements.primary_signal.value ?? null;
+  const bodyLineSamples = ["left_body_line", "right_body_line"]
+    .map((name) => latest?.measurements.angles_deg[name])
+    .filter((measurement): measurement is NonNullable<typeof measurement> =>
+      measurement?.value != null && measurement.visibility >= 0.6)
+    .map((measurement) => measurement.value as number);
+  const bodyLineAngle = bodyLineSamples.length ? Math.min(...bodyLineSamples) : null;
+  const jointsToShow = exerciseId === "pushup"
+    ? "shoulders, elbows, wrists, hips, and ankles"
+    : profile.angles[0].includes("knee")
+      ? "hips, knees, and ankles"
+      : profile.angles[0].includes("hip")
+        ? "shoulders, hips, and knees"
+        : "shoulders, elbows, and wrists";
 
   const loadHistory = useCallback(async () => {
     try {
@@ -130,7 +143,7 @@ export default function App() {
           <div className="camera-corner">{primaryAngle != null ? `${Math.round(primaryAngle)}°` : "—°"}<small>{prettyName(signalName)}</small></div>
           </div>
           <div className="camera-actions">
-            <div className="camera-hint"><span>ⓘ</span> Keep both {profile.angles[0].includes("knee") ? "hips, knees, and ankles" : profile.angles[0].includes("hip") ? "shoulders, hips, and knees" : "shoulders, elbows, and wrists"} visible in a {prettyName(cameraView).toLowerCase()} view.</div>
+            <div className="camera-hint"><span>ⓘ</span> Keep your {jointsToShow} visible in a {prettyName(cameraView).toLowerCase()} view.</div>
             {isStarting ? <button className="primary-button" disabled><span className="spinner" />Preparing camera</button> : isRunning ? <button className="stop-button" onClick={() => { void stop().then(loadHistory); }}>End session <span>■</span></button> : <button className="primary-button" onClick={begin}>Start session <span>↗</span></button>}
           </div>
           {error && <div className="error-banner" role="alert">{error}</div>}
@@ -143,6 +156,7 @@ export default function App() {
               <div className="metric-card"><span className="metric-label">COMPLETED REPS</span><strong>{latest?.rep_count ?? 0}<small> reps</small></strong><span className="metric-foot">Full range cycles</span></div>
               <div className="metric-card"><span className="metric-label">PARTIAL REPS</span><strong>{latest?.partial_rep_count ?? 0}</strong><span className="metric-foot">Not included in total</span></div>
               <div className="metric-card wide"><span className="metric-label">{prettyName(signalName)} ANGLE</span><strong>{primaryAngle == null ? "—" : `${Math.round(primaryAngle)}°`}</strong><span className="metric-foot">Measured from visible side</span></div>
+              {exerciseId === "pushup" && <div className="metric-card wide"><span className="metric-label">BODY LINE</span><strong>{bodyLineAngle == null ? "—" : bodyLineAngle >= 165 ? "STRAIGHT" : "ADJUST"}{bodyLineAngle != null && <small> {Math.round(bodyLineAngle)}°</small>}</strong><span className="metric-foot">Shoulder–hip–ankle alignment</span></div>}
             </div>
           </article>
 

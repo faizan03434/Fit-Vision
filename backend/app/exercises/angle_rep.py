@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from math import dist
+from math import ceil, dist
 from statistics import median
 
 from app.exercises.profiles import ExerciseProfile, get_profile
@@ -57,6 +57,8 @@ class _BilateralSample:
     visibility: float
     left_point: tuple[float, ...] | None
     right_point: tuple[float, ...] | None
+    left_alignment_deg: float | None
+    right_alignment_deg: float | None
 
     @property
     def signal(self) -> float:
@@ -186,11 +188,30 @@ class AngleRepAnalyzer:
         right_degrees = right.degrees if right_valid and right is not None else None
         left_visibility = left.visibility if left_valid and left is not None else None
         right_visibility = right.visibility if right_valid and right is not None else None
+        left_alignment = None
+        right_alignment = None
+        if self.profile.alignment_signals:
+            left_alignment_measurement = angles.get(self.profile.alignment_signals[0])
+            right_alignment_measurement = angles.get(self.profile.alignment_signals[1])
+            if (
+                left_alignment_measurement is not None
+                and left_alignment_measurement.degrees is not None
+                and left_alignment_measurement.visibility >= self.minimum_visibility
+            ):
+                left_alignment = left_alignment_measurement.degrees
+            if (
+                right_alignment_measurement is not None
+                and right_alignment_measurement.degrees is not None
+                and right_alignment_measurement.visibility >= self.minimum_visibility
+            ):
+                right_alignment = right_alignment_measurement.degrees
         return _BilateralSample(
             timestamp_s, left_degrees, right_degrees,
             max(value for value in (left_visibility, right_visibility) if value is not None),
             left_point if left_valid else None,
             right_point if right_valid else None,
+            left_alignment,
+            right_alignment,
         )
 
     def _extreme(self, values: list[float]) -> float:
@@ -230,6 +251,18 @@ class AngleRepAnalyzer:
                                     True, False, False, None, "rep range or duration did not meet the completion threshold",
                                     start, end_time_s, extreme, rom)
         else:
+            alignment_angle = _body_alignment_angle(trace, self.profile)
+            if self.profile.alignment_signals and alignment_angle is None:
+                self._completed += 1
+                result = AngleRepResult(
+                    self._completed + self._partial, self.profile.exercise_id, self.profile.signal_label,
+                    True, True, False, None,
+                    "shoulder-to-ankle body alignment was not visible for enough of the rep",
+                    start, end_time_s, extreme, rom,
+                )
+                self._trace.clear()
+                self.phase = "ready"
+                return result
             movement_path_excess = _movement_path_excess(trace)
             if movement_path_excess is None:
                 self._completed += 1
@@ -242,7 +275,7 @@ class AngleRepAnalyzer:
                 self._trace.clear()
                 self.phase = "ready"
                 return result
-            criteria = self._score(trace, extreme, duration, movement_path_excess)
+            criteria = self._score(trace, extreme, duration, movement_path_excess, alignment_angle)
             weight = sum(item.weight for item in criteria)
             score = round(sum(item.score * item.weight for item in criteria) / weight)
             confidence = sum(item.visibility for item in trace) / len(trace)
@@ -259,24 +292,37 @@ class AngleRepAnalyzer:
         extreme: float,
         duration: float,
         movement_path_excess: float,
+        alignment_angle: float | None,
     ) -> tuple[AngleRepCriterion, ...]:
         range_score = _range_score(extreme, self.profile.target_extreme_min_deg, self.profile.target_extreme_max_deg,
                                    self.profile.hard_extreme_min_deg, self.profile.hard_extreme_max_deg)
         control = max(0.0, min(100.0, 100.0 * (1.0 - movement_path_excess / 1.5)))
         tempo = _duration_score(duration, 2.0, 5.0, self.minimum_rep_seconds, 12.0)
         criterion = "depth" if self.profile.exercise_id == "squat" else "range_of_motion"
+        has_alignment = self.profile.alignment_signals is not None
+        range_weight, path_weight, tempo_weight = (0.35, 0.15, 0.10) if has_alignment else (0.45, 0.20, 0.10)
         criteria = [
-            AngleRepCriterion(criterion, extreme, "degrees", range_score, 0.45, "Use a controlled, complete movement range."),
-            AngleRepCriterion("movement_path_control", movement_path_excess, "excess body-joint path ratio", control, 0.20, "Keep the tracked joint path smooth and controlled."),
-            AngleRepCriterion("tempo", duration, "seconds", tempo, 0.10, "Use a steady, controlled tempo."),
+            AngleRepCriterion(criterion, extreme, "degrees", range_score, range_weight, "Use a controlled, complete movement range."),
+            AngleRepCriterion("movement_path_control", movement_path_excess, "excess body-joint path ratio", control, path_weight, "Keep the tracked joint path smooth and controlled."),
+            AngleRepCriterion("tempo", duration, "seconds", tempo, tempo_weight, "Use a steady, controlled tempo."),
         ]
         bilateral_rows = [row for row in trace if row.left is not None and row.right is not None]
         if len(bilateral_rows) >= max(3, int(len(trace) * 0.7)):
             side_gap = sum(abs(row.left - row.right) for row in bilateral_rows) / len(bilateral_rows)
             symmetry = max(0.0, min(100.0, 100.0 * (1.0 - side_gap / 35.0)))
+            symmetry_weight = 0.20 if has_alignment else 0.25
             criteria.insert(
                 1,
-                AngleRepCriterion("left_right_symmetry", side_gap, "degrees mean difference", symmetry, 0.25, "Keep both sides moving evenly."),
+                AngleRepCriterion("left_right_symmetry", side_gap, "degrees mean difference", symmetry, symmetry_weight, "Keep both sides moving evenly."),
+            )
+        if alignment_angle is not None:
+            measured_angle = alignment_angle
+            alignment_value = _alignment_score(measured_angle, self.profile)
+            criteria.append(
+                AngleRepCriterion(
+                    "body_line_alignment", measured_angle, "degrees", alignment_value, 0.20,
+                    "Keep your shoulders, hips, and ankles in one straight line.",
+                )
             )
         return tuple(criteria)
 
@@ -320,4 +366,27 @@ def _movement_path_excess(trace: tuple[_BilateralSample, ...]) -> float | None:
             continue
         excesses.append(max(0.0, path_length / (2.0 * diagonal) - 1.0))
     return sum(excesses) / len(excesses) if excesses else None
+
+
+def _body_alignment_angle(trace: tuple[_BilateralSample, ...], profile: ExerciseProfile) -> float | None:
+    """Median worst-side shoulder/hip/ankle angle, requiring evidence through most of a rep."""
+    if profile.alignment_signals is None:
+        return None
+    angles = [
+        min(values)
+        for sample in trace
+        if (values := [value for value in (sample.left_alignment_deg, sample.right_alignment_deg) if value is not None])
+    ]
+    required = max(3, ceil(len(trace) * 0.7))
+    return median(angles) if len(angles) >= required else None
+
+
+def _alignment_score(angle: float, profile: ExerciseProfile) -> float:
+    if angle >= profile.alignment_target_min_deg:
+        return 100.0
+    if angle <= profile.alignment_hard_min_deg:
+        return 0.0
+    return 100.0 * (angle - profile.alignment_hard_min_deg) / (
+        profile.alignment_target_min_deg - profile.alignment_hard_min_deg
+    )
 

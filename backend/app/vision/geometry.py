@@ -19,6 +19,8 @@ ANGLE_TRIPLES: dict[str, tuple[str, str, str]] = {
     "right_elbow": ("right_shoulder", "right_elbow", "right_wrist"),
     "left_shoulder": ("left_elbow", "left_shoulder", "left_hip"),
     "right_shoulder": ("right_elbow", "right_shoulder", "right_hip"),
+    "left_body_line": ("left_shoulder", "left_hip", "left_ankle"),
+    "right_body_line": ("right_shoulder", "right_hip", "right_ankle"),
 }
 _INDEX = {name: index for index, name in enumerate(POSE_LANDMARK_NAMES)}
 

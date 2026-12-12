@@ -28,12 +28,15 @@ class ExerciseProfile:
     left_trajectory_landmark: str
     right_trajectory_landmark: str
     equipment_trajectory: bool = False
+    alignment_signals: tuple[str, str] | None = None
+    alignment_target_min_deg: float = 165.0
+    alignment_hard_min_deg: float = 135.0
 
 
 EXERCISE_PROFILES: dict[str, ExerciseProfile] = {
     "squat": ExerciseProfile("squat", "Squat", "left_knee", "right_knee", "lower", 35, 25, 60, 70, 105, 55, 145, ("side", "three_quarter"), "knee_angle", "left_hip", "right_hip"),
     "bicep_curl": ExerciseProfile("bicep_curl", "Bicep Curl", "left_elbow", "right_elbow", "lower", 30, 25, 45, 40, 75, 20, 140, ("front", "three_quarter"), "elbow_angle", "left_wrist", "right_wrist"),
-    "pushup": ExerciseProfile("pushup", "Push-up", "left_elbow", "right_elbow", "lower", 35, 25, 45, 70, 110, 45, 150, ("side", "three_quarter"), "elbow_angle", "left_shoulder", "right_shoulder"),
+    "pushup": ExerciseProfile("pushup", "Push-up", "left_elbow", "right_elbow", "lower", 35, 25, 45, 70, 110, 45, 150, ("side", "three_quarter"), "elbow_angle", "left_shoulder", "right_shoulder", alignment_signals=("left_body_line", "right_body_line")),
     "bench_press": ExerciseProfile("bench_press", "Bench Press", "left_elbow", "right_elbow", "lower", 35, 25, 45, 70, 110, 45, 155, ("side", "three_quarter"), "elbow_angle", "left_wrist", "right_wrist"),
     "shoulder_press": ExerciseProfile("shoulder_press", "Shoulder Press", "left_elbow", "right_elbow", "higher", 30, 25, 45, 155, 180, 100, 180, ("front", "three_quarter"), "elbow_extension_angle", "left_wrist", "right_wrist"),
     "deadlift": ExerciseProfile("deadlift", "Deadlift", "left_hip", "right_hip", "lower", 30, 25, 40, 70, 110, 35, 150, ("side", "three_quarter"), "hip_angle", "left_wrist", "right_wrist"),
@@ -52,8 +55,10 @@ def list_profiles() -> list[dict]:
             "status": "experimental",
             "required_angles": [profile.left_signal, profile.right_signal],
             "camera_views": list(profile.camera_views),
-            "capabilities": ["rep_counting", "angle_waveform", "body_joint_path_score", "rep_score", "feedback"],
+            "capabilities": ["rep_counting", "angle_waveform", "body_joint_path_score", "rep_score", "feedback"]
+            + (["body_alignment"] if profile.alignment_signals else []),
             "trajectory_landmarks": [profile.left_trajectory_landmark, profile.right_trajectory_landmark],
+            "alignment_angles": list(profile.alignment_signals) if profile.alignment_signals else [],
             "equipment_trajectory": profile.equipment_trajectory,
         }
         for profile in EXERCISE_PROFILES.values()
