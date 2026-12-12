@@ -31,7 +31,7 @@ class ExerciseProfile:
 
 
 EXERCISE_PROFILES: dict[str, ExerciseProfile] = {
-    "squat": ExerciseProfile("squat", "Squat", "left_knee", "right_knee", "lower", 35, 25, 45, 70, 105, 55, 145, ("side", "three_quarter"), "knee_angle", "left_hip", "right_hip"),
+    "squat": ExerciseProfile("squat", "Squat", "left_knee", "right_knee", "lower", 35, 25, 60, 70, 105, 55, 145, ("side", "three_quarter"), "knee_angle", "left_hip", "right_hip"),
     "bicep_curl": ExerciseProfile("bicep_curl", "Bicep Curl", "left_elbow", "right_elbow", "lower", 30, 25, 45, 40, 75, 20, 140, ("front", "three_quarter"), "elbow_angle", "left_wrist", "right_wrist"),
     "pushup": ExerciseProfile("pushup", "Push-up", "left_elbow", "right_elbow", "lower", 35, 25, 45, 70, 110, 45, 150, ("side", "three_quarter"), "elbow_angle", "left_shoulder", "right_shoulder"),
     "bench_press": ExerciseProfile("bench_press", "Bench Press", "left_elbow", "right_elbow", "lower", 35, 25, 45, 70, 110, 45, 155, ("side", "three_quarter"), "elbow_angle", "left_wrist", "right_wrist"),

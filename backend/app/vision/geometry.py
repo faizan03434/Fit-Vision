@@ -105,20 +105,23 @@ def extract_joint_positions(
     """Return observed 2D aspect-corrected or 3D world positions for trajectory analysis.
 
     A frame uses one coordinate space throughout: MediaPipe world coordinates when
-    present, otherwise image coordinates scaled to remove the image aspect ratio.
-    Missing or low-visibility joints stay missing; they are never interpolated.
+    every requested world joint is visible, otherwise image coordinates scaled to
+    remove the image aspect ratio. Missing image joints stay missing; no values are
+    interpolated.
     """
     index_by_name = {name: index for index, name in enumerate(POSE_LANDMARK_NAMES)}
     positions: dict[str, tuple[float, ...] | None] = {}
-    for name in names:
-        index = index_by_name[name]
-        if frame.world_landmarks is not None:
-            point = frame.world_landmarks[index]
-            positions[name] = (
-                (point.x, point.y, point.z)
-                if point is not None and point.visibility >= minimum_visibility
-                else None
-            )
+    indices = {name: index_by_name[name] for name in names}
+    use_world = frame.world_landmarks is not None and all(
+        (point := frame.world_landmarks[index]) is not None
+        and point.visibility >= minimum_visibility
+        for index in indices.values()
+    )
+    for name, index in indices.items():
+        if use_world:
+            point = frame.world_landmarks[index]  # type: ignore[index]
+            assert point is not None
+            positions[name] = (point.x, point.y, point.z)
         else:
             point = frame.landmarks[index]
             positions[name] = (

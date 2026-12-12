@@ -114,12 +114,16 @@ class AngleRepAnalyzer:
 
         assert self._baseline is not None
         if self.phase == "ready":
-            # Adapt only while idle, so ongoing repetitions do not move the baseline.
+            # Adapt only farther into the calibrated rest/ready side. Adapting toward
+            # a user's shallow bend drags the baseline along with the rep and makes
+            # full repetitions start late or fall below the duration threshold.
             if self.profile.direction == "lower":
-                self._baseline = max(self._baseline, sample.signal) * 0.98 + min(self._baseline, sample.signal) * 0.02
+                if sample.signal > self._baseline:
+                    self._baseline = self._baseline * 0.98 + sample.signal * 0.02
                 excursion = self._baseline - sample.signal
             else:
-                self._baseline = min(self._baseline, sample.signal) * 0.98 + max(self._baseline, sample.signal) * 0.02
+                if sample.signal < self._baseline:
+                    self._baseline = self._baseline * 0.98 + sample.signal * 0.02
                 excursion = sample.signal - self._baseline
             if excursion >= self.profile.entry_excursion_deg:
                 self._trace = [sample]
@@ -170,15 +174,13 @@ class AngleRepAnalyzer:
         right = angles.get(self.profile.right_signal)
         left_valid = (
             left is not None and left.degrees is not None and left.visibility >= self.minimum_visibility
-            and left_point is not None
         )
         right_valid = (
             right is not None and right.degrees is not None and right.visibility >= self.minimum_visibility
-            and right_point is not None
         )
         if not left_valid and not right_valid:
             return None
-        if left_valid and right_valid and len(left_point) != len(right_point):
+        if left_point is not None and right_point is not None and len(left_point) != len(right_point):
             return None
         left_degrees = left.degrees if left_valid and left is not None else None
         right_degrees = right.degrees if right_valid and right is not None else None

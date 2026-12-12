@@ -48,6 +48,19 @@ class GeometryTests(unittest.TestCase):
         frame = PoseFrame.model_validate(payload)
         self.assertEqual(extract_joint_positions(frame, ("left_wrist",))["left_wrist"], (1.0, 2.0, 3.0))
 
+    def test_trajectory_falls_back_to_one_consistent_image_space_when_world_confidence_drops(self):
+        payload = valid_payload()
+        payload["landmarks"][23] = {"x": 0.25, "y": 0.5, "z": 0.0, "visibility": 0.95}
+        payload["landmarks"][24] = {"x": 0.75, "y": 0.5, "z": 0.0, "visibility": 0.95}
+        payload["world_landmarks"] = [
+            {"x": 10.0, "y": 20.0, "z": 30.0, "visibility": 0.95} for _ in range(33)
+        ]
+        payload["world_landmarks"][24]["visibility"] = 0.2
+        frame = PoseFrame.model_validate(payload)
+        positions = extract_joint_positions(frame, ("left_hip", "right_hip"))
+        self.assertEqual(positions["left_hip"], (0.25 * 1280 / 720, 0.5))
+        self.assertEqual(positions["right_hip"], (0.75 * 1280 / 720, 0.5))
+
     def test_trajectory_position_uses_aspect_corrected_image_and_preserves_missing_points(self):
         payload = valid_payload()
         payload["landmarks"][15] = {"x": 0.25, "y": 0.5, "z": 0.0, "visibility": 0.95}

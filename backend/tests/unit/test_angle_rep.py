@@ -67,7 +67,8 @@ class AngleRepAnalyzerTests(unittest.TestCase):
         result = None
         t = analyzer.calibration_frames * 0.1
         for value in sequence:
-            update = analyzer.update(unilateral(profile.left_signal, value), t, left_positions(value))
+            positions_for_frame = {} if value in (105, 92, 88) else left_positions(value)
+            update = analyzer.update(unilateral(profile.left_signal, value), t, positions_for_frame)
             t += 0.1
             if update.rep_result:
                 result = update.rep_result
@@ -76,15 +77,15 @@ class AngleRepAnalyzerTests(unittest.TestCase):
         self.assertIsNotNone(result.score)
         self.assertNotIn("left_right_symmetry", [criterion.name for criterion in result.criteria])
 
-    def test_missing_required_spatial_path_rejects_active_rep(self):
+    def test_missing_spatial_sample_does_not_abort_angle_based_rep_tracking(self):
         analyzer = AngleRepAnalyzer.for_exercise("squat")
         for frame in range(analyzer.calibration_frames):
             analyzer.update(bilateral("left_knee", "right_knee", 165), frame * 0.1, positions(analyzer.profile, 165))
         analyzer.update(bilateral("left_knee", "right_knee", 120), 1.2, positions(analyzer.profile, 120))
         update = analyzer.update(bilateral("left_knee", "right_knee", 115), 1.3, {"left_hip": None, "right_hip": None})
-        self.assertEqual(update.phase, "ready")
-        self.assertEqual(update.partial_reps, 1)
-        self.assertIsNone(update.rep_result.score)
+        self.assertEqual(update.phase, "eccentric")
+        self.assertEqual(update.partial_reps, 0)
+        self.assertEqual(update.primary_signal_deg, 115)
 
     def test_unmoving_body_landmarks_complete_but_do_not_receive_a_fabricated_score(self):
         analyzer = AngleRepAnalyzer.for_exercise("squat")
@@ -102,6 +103,25 @@ class AngleRepAnalyzerTests(unittest.TestCase):
         self.assertTrue(result.valid)
         self.assertFalse(result.scorable)
         self.assertIsNone(result.score)
+
+    def test_shallow_squat_dip_is_not_counted_as_a_completed_rep(self):
+        analyzer = AngleRepAnalyzer.for_exercise("squat")
+        profile = analyzer.profile
+        for frame in range(analyzer.calibration_frames):
+            analyzer.update(bilateral(profile.left_signal, profile.right_signal, 165), frame * 0.1, positions(profile, 165))
+        sequence = [150, 130, 120, 110, 120, 130, 140, 150]
+        result = None
+        t = analyzer.calibration_frames * 0.1
+        for value in sequence:
+            update = analyzer.update(bilateral(profile.left_signal, profile.right_signal, value), t, positions(profile, value))
+            t += 0.1
+            if update.rep_result:
+                result = update.rep_result
+        self.assertIsNotNone(result)
+        self.assertTrue(result.completed)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.scorable)
+        self.assertEqual(analyzer.completed_reps, 0)
 
 
 if __name__ == "__main__":
